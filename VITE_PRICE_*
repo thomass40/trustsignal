@@ -1,3 +1,9 @@
 cd backend
 npm install
 node index.js
+cd worker
+npm install
+node aggregator.js
+cd frontend
+npm install
+npm run dev
