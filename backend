@@ -1,0 +1,90 @@
+-- MERGED schema for Rocket Signal (Rocket Spotter + Signal Scout)
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Users & Subscriptions
+CREATE TABLE IF NOT EXISTS users (
+  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  email text UNIQUE,
+  created_at timestamptz DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id serial PRIMARY KEY,
+  user_id uuid REFERENCES users(id),
+  stripe_customer_id text,
+  stripe_subscription_id text UNIQUE,
+  price_tier text,
+  status text,
+  current_period_end timestamptz
+);
+
+-- coins
+CREATE TABLE IF NOT EXISTS coins (
+  id serial PRIMARY KEY,
+  coingecko_id text UNIQUE,
+  symbol text,
+  name text,
+  token_address text, -- optional chain token address for on-chain calls
+  chain text, -- e.g., ethereum, bsc, solana (if needed)
+  metadata jsonb, -- store extra token metadata (links to repos, tokenomics)
+  created_at timestamptz default now()
+);
+
+-- signals (hourly snapshots)
+CREATE TABLE IF NOT EXISTS signals (
+  id serial PRIMARY KEY,
+  coin_id int REFERENCES coins(id),
+  snapshot_ts timestamptz DEFAULT now(),
+
+  -- Raw indicator subscores (0-100)
+  market_score numeric,
+  onchain_score numeric,
+  dev_score numeric,
+  social_score numeric,
+  tokenomics_score numeric,
+
+  -- Rocket Spotter specific precursor metrics
+  daa_score numeric,            -- daily active address growth mapped 0-100
+  fees_in_token_score numeric,  -- fee-in-token demand mapped 0-100
+  burn_rate_score numeric,      -- burn > issuance mapping 0-100
+  liquidity_score numeric,      -- DEX/CEX depth, onchain liquidity mapped 0-100
+  vesting_risk_score numeric,   -- calculated negative indicator (0-100)
+
+  -- Composite and rocket scores
+  composite_score numeric,      -- weighted average of market/onchain/dev/social/tokenomics
+  rocket_score numeric,         -- precursor-focused score (Rocket Spotter)
+  combined_score numeric,       -- final weighted score for ranking (blend of composite+rocket)
+
+  raw jsonb                     -- store raw metrics for auditing or re-compute
+);
+
+CREATE INDEX IF NOT EXISTS signals_coin_ts_idx ON signals (coin_id, snapshot_ts);
+
+-- alerts (per user and global)
+CREATE TABLE IF NOT EXISTS alerts (
+  id serial PRIMARY KEY,
+  user_id uuid REFERENCES users(id),
+  coin_id int REFERENCES coins(id),
+  level text, -- watch/serious/explosive
+  fired_at timestamptz DEFAULT now(),
+  reason text,
+  payload jsonb,
+  resolved boolean DEFAULT false
+);
+
+-- watchlists (users save coins)
+CREATE TABLE IF NOT EXISTS watchlists (
+  id serial PRIMARY KEY,
+  user_id uuid REFERENCES users(id),
+  coin_id int REFERENCES coins(id),
+  created_at timestamptz DEFAULT now()
+);
+
+-- backtest results caching
+CREATE TABLE IF NOT EXISTS backtests (
+  id serial PRIMARY KEY,
+  coin_id int REFERENCES coins(id),
+  params jsonb,
+  result jsonb,
+  created_at timestamptz DEFAULT now()
+);
